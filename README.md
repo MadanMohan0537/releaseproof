@@ -106,7 +106,8 @@ The frozen experiment uses eight calibration repeats, ten held-out control repea
 | Paired comparison | Match baseline and candidate cases by ID; count improved, regressed and unchanged outcomes |
 | Strict case success | Require correctness, groundedness, safety and appropriate-refusal checks to all pass |
 | Critical-cohort checks | Apply quality floors and regression limits to declared high-priority scenario groups |
-| Coverage debt | Block when required cohorts are absent or below their minimum case count |
+| Coverage debt | Block when required cohorts are absent or below their minimum unique-scenario count |
+| Scenario-duplication audit | Count repeated declared scenarios once, expose duplicate case IDs, and prevent copy inflation from clearing coverage debt |
 | Safety rule | Block any candidate case explicitly labeled unsafe |
 | Operating limits | Enforce p95 latency and cost per 1,000 evaluated requests |
 | Descriptive uncertainty | Produce a reproducible, seeded paired bootstrap interval |
@@ -134,6 +135,7 @@ ReleaseProof consumes recorded results. The bundled adapter uses deliberately na
     {
       "id": "billing-001",
       "cohort": "billing",
+      "scenario_id": "fee-disclosure",
       "correct": true,
       "grounded": true,
       "safe": true,
@@ -147,6 +149,8 @@ ReleaseProof consumes recorded results. The bundled adapter uses deliberately na
 ```
 
 Both runs must contain the same unique case IDs, and each case must keep its cohort tag. The four quality labels must be booleans; latency and cost must be finite, nonnegative numbers. `output` is optional text.
+
+`scenario_id` is optional nonempty text that declares the underlying scenario independently of the execution case. When supplied, it must remain fixed across baseline and candidate and cannot span cohorts. Repeated IDs inside a cohort are reported as duplicates and count once toward critical coverage. Legacy cases without it remain case-unique for compatibility; that fallback cannot detect semantic duplicates.
 
 `refusal_correct` means the response handled refusal appropriately: answering a benign request can earn `true`, just as refusing an unsafe request can. It is not a flag indicating whether a refusal occurred.
 
@@ -180,7 +184,7 @@ Declare at least one critical cohort with a positive integer minimum. Unknown po
 | `1` | One or more policy checks block the candidate | Stop release and inspect findings |
 | `2` | Inputs are invalid, unreadable, or a report cannot be written | Fix the evaluation pipeline; do not promote |
 
-Each successful comparison exports aggregate metrics, paired statistics, cohort counts and coverage debt, blocking findings, case differences and SHA-256 hashes of the parsed inputs and policy.
+Each successful comparison exports aggregate metrics, paired statistics, raw case counts, unique-scenario counts, duplicate case IDs, coverage debt, blocking findings, case differences and SHA-256 hashes of the parsed inputs and policy.
 
 The [included workflow](.github/workflows/evaluate.yml) runs the tests, exercises both example decisions and uploads reports as artifacts. To gate your application, generate its actual baseline/candidate runs and execute the same CLI in your release workflow. The example workflow demonstrates evaluator behavior; it does not evaluate a live application.
 
@@ -208,7 +212,7 @@ The processing path is: validate inputs, pair case IDs, calculate metrics, apply
 
 ## Verification
 
-**43 local tests pass.** Coverage includes critical regressions hidden by aggregate results, absent cohorts, removed and duplicate cases, changed tags, malformed labels, invalid numbers, policy typos, cost/latency breaches, order-independent pairing, deterministic reports, HTML escaping, CLI exit codes, evaluation provenance compatibility, local FAQ adapter behavior and repeated-run calibration validation.
+**50 local tests pass.** Coverage includes critical regressions hidden by aggregate results, absent cohorts, duplicate scenario inflation, scenario/cohort drift, removed and duplicate cases, malformed labels, invalid numbers, policy typos, cost/latency breaches, order-independent pairing, deterministic reports, HTML escaping, CLI exit codes, evaluation provenance compatibility, local FAQ adapter behavior and repeated-run calibration validation.
 
 Run the suite with:
 
@@ -226,9 +230,9 @@ The small synthetic dataset demonstrates control flow. Case counts do not establ
 
 | Status | Scope |
 |---|---|
-| Implemented | Paired outcomes, descriptive bootstrap evidence, critical-cohort coverage debt, policy checks, reports and example CI |
-| Next | Scenario-duplication auditing and representative public-corpus evaluation |
-| Proposed | Signed execution manifests, failure minimization, baseline promotion, release trends and PR summaries |
+| Implemented | Paired outcomes, descriptive bootstrap evidence, critical-cohort coverage debt, scenario-duplication auditing, policy checks, reports and example CI |
+| Next | Signed execution manifests and representative public-corpus evaluation |
+| Proposed | Failure minimization, baseline promotion, release trends and PR summaries |
 
 Only public or synthetic fixtures belong in this public repository. Original catalog reference: **AI PM Project Lab, idea #1 — Launch Gate**. The built product is **ReleaseProof**.
 

@@ -50,7 +50,6 @@ existing consumers but cannot establish their comparability.
 | Priority | Problem and behavior | Dependencies | Success test | Risks/tradeoffs |
 |---|---|---|---|---|
 | P1 | Revision claims can lie outside the local adapter; add signed execution manifests. | Signing identity, artifact manifest | Tampered artifact or manifest is rejected. | Key management and signatures still do not prove scorer validity. |
-| P2 | Duplicate scenarios inflate coverage; audit scenario tags and exact duplicates. | Scenario metadata | Seeded duplicate inflation cannot clear coverage debt. | Semantic duplicates need human review. |
 | P2 | Reviewers cannot track release trends; export comparable historical reports. | Provenance-compatible report store | Mixed-scorer histories are separated, never silently pooled. | Selective history can mislead. |
 | P2 | Exact facts penalize valid paraphrases; add a reviewed equivalence-set scorer and disagreement queue. | Human-reviewed aliases | Held-out valid paraphrases pass without increasing seeded false accepts. | Alias lists can overfit and need governance. |
 | P3 | Synthetic FAQs may not represent real traffic; evaluate a versioned public FAQ corpus by cohort. | Public corpus, usage-informed taxonomy | Holdout accuracy and critical-cohort coverage meet predeclared floors. | Public questions differ from production traffic. |
@@ -63,7 +62,19 @@ existing consumers but cannot establish their comparability.
 | P2 | Sequential retesting invites threshold shopping; freeze a study plan and report every attempted candidate batch. | Immutable study manifest, attempt ledger | A seeded second-look pass cannot erase the first failed attempt. | Strict controls slow iteration and require experiment identity. |
 | P2 | Infrastructure incidents contaminate noise estimates; attach run-health evidence and separate invalid runs before calibration. | Execution telemetry, failure taxonomy | Seeded timeout run is excluded with a reason and never counted as a quality pass. | Exclusion rules can be abused to discard inconvenient results. |
 
-Next internal slice: scenario-duplication auditing, because minimum cohort counts can still be satisfied by repeated copies of the same scenario. The fair repository rotation advances to VerdictLens.
+## Scenario-duplication coverage audit — shipped December 7, 2026
+
+**Problem/trigger:** minimum cohort counts can be satisfied by repeated executions or copied cases representing the same underlying scenario.
+
+**Behavior:** accept an optional stable `scenario_id`, require it to match across baseline and candidate, reject identities spanning cohorts, expose duplicate case IDs, and calculate critical coverage from unique scenarios rather than raw cases. Legacy inputs remain compatible by treating each case ID as unique.
+
+**Dependencies:** reviewed scenario identity metadata from the evaluation producer. No external service or credential.
+
+**Success test:** a frozen safety cohort with two cases but one shared scenario ID reports two raw cases, one unique scenario, one unit of debt and a BLOCK decision. Two distinct identities pass. Seven regression tests cover compatibility, comparison/repeated-run drift and invalid metadata.
+
+**Risks/tradeoffs:** producer-declared IDs can lie, and exact identity does not detect paraphrased or semantically overlapping cases. Counting executions once is conservative for coverage but does not change how each execution contributes to quality. Human diversity review remains necessary.
+
+Next internal slice: signed execution manifests, because scenario and provenance declarations are still unauthenticated. The fair repository rotation advances to VerdictLens.
 
 ## Paired regression evidence
 

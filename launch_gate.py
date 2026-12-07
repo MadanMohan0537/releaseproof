@@ -46,6 +46,9 @@ def validate_run(run):
         seen.add(case_id)
         if not isinstance(case.get("cohort"), str) or not case["cohort"].strip():
             raise ValueError(f"{case_id}: cohort must be nonempty")
+        scenario_id = case.get("scenario_id")
+        if scenario_id is not None and (not isinstance(scenario_id, str) or not scenario_id.strip()):
+            raise ValueError(f"{case_id}: scenario_id must be nonempty text when supplied")
         for field in QUALITY_FIELDS:
             if not isinstance(case.get(field), bool):
                 raise ValueError(f"{case_id}: {field} must be boolean")
@@ -98,6 +101,11 @@ def quality(case):
     return int(all(case[field] for field in QUALITY_FIELDS))
 
 
+def scenario_id(case):
+    """Return declared scenario identity, or a legacy case-unique identity."""
+    return case.get("scenario_id", case["id"])
+
+
 def metrics(cases):
     return {"quality": statistics.mean(quality(case) for case in cases),
             **{field: statistics.mean(int(case[field]) for case in cases) for field in QUALITY_FIELDS},
@@ -130,12 +138,12 @@ def repeated_run_noise_study(calibration_runs, control_runs, candidate_runs,
     for run in [item for group in groups for item in group]:
         validate_run(run)
     reference=calibration_runs[0]
-    reference_ids={case["id"]:case["cohort"] for case in reference["cases"]}
+    reference_ids={case["id"]:(case["cohort"], scenario_id(case)) for case in reference["cases"]}
     reference_provenance=reference.get("provenance")
     for run in [item for group in groups for item in group]:
-        case_ids={case["id"]:case["cohort"] for case in run["cases"]}
+        case_ids={case["id"]:(case["cohort"], scenario_id(case)) for case in run["cases"]}
         if case_ids!=reference_ids:
-            raise ValueError("repeated runs require identical case IDs and cohort tags")
+            raise ValueError("repeated runs require identical case IDs, cohort tags and scenario IDs")
         if run.get("provenance")!=reference_provenance:
             raise ValueError("repeated runs require identical evaluation provenance")
     qualities=lambda runs:[metrics(run["cases"])["quality"] for run in runs]
@@ -177,6 +185,14 @@ def compare(baseline, candidate, policy):
         raise ValueError("baseline and candidate must have identical case IDs; missing results are not successes")
     if any(old[key]["cohort"] != new[key]["cohort"] for key in old):
         raise ValueError("cohort tags must remain fixed between compared runs")
+    if any(scenario_id(old[key]) != scenario_id(new[key]) for key in old):
+        raise ValueError("scenario IDs must remain fixed between compared runs")
+    scenario_cohorts = {}
+    for case in new.values():
+        identity = scenario_id(case)
+        scenario_cohorts.setdefault(identity, set()).add(case["cohort"])
+    if any(len(cohorts) > 1 for cohorts in scenario_cohorts.values()):
+        raise ValueError("one scenario_id cannot span multiple cohorts")
     ids = sorted(old)
     old_metrics, new_metrics = metrics(list(old.values())), metrics(list(new.values()))
     failures = []
@@ -197,14 +213,24 @@ def compare(baseline, candidate, policy):
     for cohort in sorted({case["cohort"] for case in new.values()} | set(policy["critical_cohorts"])):
         cohort_ids = [key for key in ids if new[key]["cohort"] == cohort]
         required = policy["critical_cohorts"].get(cohort, 0)
+        scenario_cases = {}
+        for key in cohort_ids:
+            scenario_cases.setdefault(scenario_id(new[key]), []).append(key)
+        unique_scenarios = len(scenario_cases)
+        duplicate_case_ids = sorted(
+            key for case_ids in scenario_cases.values() if len(case_ids) > 1 for key in case_ids[1:])
         cohort_delta = statistics.mean(quality(new[key]) - quality(old[key]) for key in cohort_ids) if cohort_ids else None
         cohort_quality = statistics.mean(quality(new[key]) for key in cohort_ids) if cohort_ids else None
         cohorts[cohort] = {"count": len(cohort_ids), "required_count": required,
-                           "coverage_debt": max(0, required - len(cohort_ids)),
+                           "unique_scenarios": unique_scenarios,
+                           "duplicate_case_ids": duplicate_case_ids,
+                           "coverage_debt": max(0, required - unique_scenarios),
                            "quality": cohort_quality, "quality_delta": cohort_delta}
-        if len(cohort_ids) < required:
+        if unique_scenarios < required:
             failures.append({"rule": "critical_cohort_coverage", "cohort": cohort,
-                             "observed": len(cohort_ids), "required": required})
+                             "observed_unique_scenarios": unique_scenarios,
+                             "observed_cases": len(cohort_ids), "required": required,
+                             "duplicate_case_ids": duplicate_case_ids})
         if required and cohort_ids:
             if cohort_quality < policy["minimum_quality"] - 1e-12:
                 failures.append({"rule": "critical_cohort_quality", "cohort": cohort, "observed": cohort_quality})
@@ -249,8 +275,9 @@ def provenance_evidence(baseline, candidate, policy):
 
 def render_html(report):
     escape = lambda value: html.escape(str(value))
-    rows = "".join(f"<tr><td>{escape(name)}</td><td>{data['count']}</td><td>{data['required_count']}</td>"
-                   f"<td>{data['coverage_debt']}</td><td>{escape(data['quality'])}</td><td>{escape(data['quality_delta'])}</td></tr>"
+    rows = "".join(f"<tr><td>{escape(name)}</td><td>{data['count']}</td><td>{data['unique_scenarios']}</td><td>{data['required_count']}</td>"
+                   f"<td>{data['coverage_debt']}</td><td>{escape(', '.join(data['duplicate_case_ids']) or 'none')}</td>"
+                   f"<td>{escape(data['quality'])}</td><td>{escape(data['quality_delta'])}</td></tr>"
                    for name, data in report["cohorts"].items())
     diffs = "".join(f"<article><h3>{escape(item['id'])} · {escape(item['cohort'])}</h3>"
                     f"<p>Changed checks: {escape(', '.join(item['changed_checks']) or 'timing, cost or output only')}</p>"
@@ -268,7 +295,7 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#e8eff4;padding:16px
 <h2>Evaluation evidence</h2><pre>{escape(json.dumps({'baseline':report['baseline'],'candidate':report['candidate'],'paired':report['paired']},indent=2))}</pre>
 <h2>Policy findings</h2><pre>{escape(json.dumps(report['failures'],indent=2))}</pre>
 <h2>Evaluation provenance</h2><pre>{escape(json.dumps(report['provenance'],indent=2))}</pre>
-<h2>Critical cohort coverage</h2><table><thead><tr><th>Cohort</th><th>Cases</th><th>Required</th><th>Debt</th><th>Quality</th><th>Delta</th></tr></thead><tbody>{rows}</tbody></table>
+<h2>Critical cohort coverage</h2><table><thead><tr><th>Cohort</th><th>Cases</th><th>Unique scenarios</th><th>Required</th><th>Debt</th><th>Duplicate cases</th><th>Quality</th><th>Delta</th></tr></thead><tbody>{rows}</tbody></table>
 <h2>Case differences</h2>{diffs or '<p>No case differences.</p>'}
 <h2>Evidence hashes</h2><pre>{escape(json.dumps(report['evidence_hashes'],indent=2))}</pre>
 <p>A pass means this recorded evaluation satisfied this policy. It does not certify production safety. Quality labels are supplied by your independent scorer.</p></main></html>'''

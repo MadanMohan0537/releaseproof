@@ -46,6 +46,14 @@ class NoiseStudyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"identical case IDs"):
             self.study()
 
+    def test_scenario_drift_is_rejected(self):
+        for group in (self.calibration, self.control, self.candidate):
+            for run in group:
+                run["cases"][0]["scenario_id"] = "stable-scenario"
+        self.control[0]["cases"][0]["scenario_id"] = "changed-scenario"
+        with self.assertRaisesRegex(ValueError, "scenario IDs"):
+            self.study()
+
     def test_provenance_drift_is_rejected(self):
         self.candidate[0]["provenance"]["scorer_revision"]="changed"
         with self.assertRaisesRegex(ValueError,"identical evaluation provenance"):

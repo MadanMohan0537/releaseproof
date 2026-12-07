@@ -1,5 +1,15 @@
 # Existing-project improvement record
 
+## 2026-12-07 — ReleaseProof
+
+- Re-inspected source, 43 tests, CI, README, feature record, history and Project Lab extensions; the baseline suite passed.
+- Shipped scenario-duplication auditing so declared copies no longer inflate critical-cohort coverage.
+- A seeded safety cohort with two cases and one shared scenario reports one unique scenario, one unit of coverage debt and a BLOCK decision; distinct scenario identities preserve PASS.
+- Added stable identity and cohort validation, JSON/HTML evidence, a reproducible demo, seven regression tests and CI execution; 50 tests now pass locally.
+- Boundaries: scenario IDs are producer declarations, exact identity misses semantic duplicates, and legacy inputs remain case-unique for compatibility.
+- Next repository in the rotation: VerdictLens (#2).
+- Next ReleaseProof priority: signed execution manifests, followed by representative public-corpus evaluation.
+
 ## 2026-11-21 — ReleaseProof
 
 - Re-inspected source, 34 tests, CI, README, feature record, history and Project Lab extensions.

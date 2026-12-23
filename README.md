@@ -99,6 +99,28 @@ python noise_study.py examples/baseline.json --output reports/noise-study.json
 
 The frozen experiment uses eight calibration repeats, ten held-out control repeats and ten seeded candidate repeats. It learns a one-sided 6.25-point quality band, records a 0% held-out false-block rate against a predeclared 10% target, and detects the seeded 15-point mean decline. This study supplements the gate; it cannot waive safety, coverage, provenance, cost or latency failures.
 
+Run the authenticated-manifest experiment:
+
+```bash
+python examples/manifest_demo.py
+```
+
+It signs baseline and candidate evidence with a public demonstration key supplied
+at runtime, verifies a clean comparison, mutates one candidate output after
+signing, and proves the altered run is blocked with `artifact_mismatch`. Real
+deployments must supply and rotate secrets outside the repository. The shipped
+HMAC design authenticates a shared-key workflow; it is not public-key
+non-repudiation and does not prove scorer validity.
+
+For a signed run, set `require_signed_manifest` in policy and load the trusted
+key from the environment rather than a file or command-line value:
+
+```bash
+export RELEASEPROOF_SIGNING_KEY='replace-with-a-runtime-secret'
+python launch_gate.py baseline.json candidate.json --policy policy.json \
+  --trusted-key-id release-ci-v1 --trusted-key-env RELEASEPROOF_SIGNING_KEY
+```
+
 ## Capabilities
 
 | Capability | What it provides |
@@ -115,6 +137,7 @@ The frozen experiment uses eight calibration repeats, ten held-out control repea
 | CI demonstration | Test the evaluator, confirm a good example passes, and confirm a bad example blocks |
 | Local FAQ adapter | Bind corpus, rubric and scorer digests; score required facts, grounding, forbidden phrases and refusal behavior |
 | Repeated-run noise study | Calibrate a one-sided overall-quality band, measure held-out false blocks and detect a systematic candidate decline |
+| Signed execution manifests | Authenticate runtime-supplied run/artifact digests, reject tampering and expose missing or untrusted evidence |
 
 ## Evaluate your own application
 

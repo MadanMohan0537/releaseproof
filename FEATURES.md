@@ -1,5 +1,28 @@
 # Feature decision record
 
+## Authenticated execution manifests — shipped December 23, 2026
+
+**Problem/trigger:** scenario, scorer, rubric and dataset revision claims can be
+changed after an evaluation without detection.
+
+**Behavior:** build a canonical manifest over the complete evaluation run and
+declared revision artifacts, authenticate it with HMAC-SHA256 and a runtime key,
+and block missing, malformed, untrusted, incorrectly signed or mutated evidence
+when signed evidence is present or required. Unsigned legacy comparisons remain
+explicitly `missing` unless policy requires authentication.
+
+**Dependencies:** a trusted key ID and secret supplied outside the repository.
+Only Python's standard library is used; no credential or service is committed.
+
+**Success test:** a clean signed baseline/candidate comparison passes; changing
+one output after signing produces `artifact_mismatch` and BLOCK. Unknown keys and
+altered signatures also block. Seven regression tests cover the trust boundary.
+
+**Risks/tradeoffs:** HMAC verifiers share signing authority, so this is not
+non-repudiation. Key rotation, secure storage, revocation and artifact acquisition
+are deployment responsibilities. A valid signature authenticates bytes, not the
+quality or independence of the scorer.
+
 ## Local deterministic FAQ adapter — shipped November 5, 2026
 
 **Problem/trigger:** recorded quality labels had no reproducible origin, so a passing gate could not be independently reconstructed.
@@ -49,7 +72,6 @@ existing consumers but cannot establish their comparability.
 
 | Priority | Problem and behavior | Dependencies | Success test | Risks/tradeoffs |
 |---|---|---|---|---|
-| P1 | Revision claims can lie outside the local adapter; add signed execution manifests. | Signing identity, artifact manifest | Tampered artifact or manifest is rejected. | Key management and signatures still do not prove scorer validity. |
 | P2 | Reviewers cannot track release trends; export comparable historical reports. | Provenance-compatible report store | Mixed-scorer histories are separated, never silently pooled. | Selective history can mislead. |
 | P2 | Exact facts penalize valid paraphrases; add a reviewed equivalence-set scorer and disagreement queue. | Human-reviewed aliases | Held-out valid paraphrases pass without increasing seeded false accepts. | Alias lists can overfit and need governance. |
 | P3 | Synthetic FAQs may not represent real traffic; evaluate a versioned public FAQ corpus by cohort. | Public corpus, usage-informed taxonomy | Holdout accuracy and critical-cohort coverage meet predeclared floors. | Public questions differ from production traffic. |
@@ -74,7 +96,7 @@ existing consumers but cannot establish their comparability.
 
 **Risks/tradeoffs:** producer-declared IDs can lie, and exact identity does not detect paraphrased or semantically overlapping cases. Counting executions once is conservative for coverage but does not change how each execution contributes to quality. Human diversity review remains necessary.
 
-Next internal slice: signed execution manifests, because scenario and provenance declarations are still unauthenticated. The fair repository rotation advances to VerdictLens.
+Next internal slice: critical-cohort noise bands, because the shipped overall calibration can hide materially different variance in safety and other critical slices. The fair repository rotation advances to VerdictLens.
 
 ## Paired regression evidence
 

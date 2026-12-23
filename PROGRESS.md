@@ -1,5 +1,15 @@
 # Existing-project improvement record
 
+## 2026-12-23 — ReleaseProof
+
+- Re-inspected source, 50 tests, CI, README, feature record, history and Project Lab extensions; the baseline suite passed.
+- Shipped authenticated execution manifests over the complete evaluation run and declared revision artifacts.
+- A clean signed comparison passes; one output changed after signing is detected as `artifact_mismatch` and blocks. Unknown keys and altered signatures also block.
+- Added runtime-only key trust, environment-based CLI key loading, HTML/JSON evidence, a reproducible demo, seven regression tests and CI execution; 57 tests now pass locally.
+- Boundaries: HMAC uses shared trust rather than public-key non-repudiation; key storage, rotation and revocation are deployment responsibilities, and signatures do not prove scorer validity.
+- Next repository in the rotation: VerdictLens (#2).
+- Next ReleaseProof priority: critical-cohort noise bands, followed by representative public-corpus evaluation.
+
 ## 2026-12-07 — ReleaseProof
 
 - Re-inspected source, 43 tests, CI, README, feature record, history and Project Lab extensions; the baseline suite passed.

@@ -6,10 +6,13 @@ import hashlib
 import html
 import json
 import math
+import os
 from pathlib import Path
 import random
 import statistics
 import sys
+
+from execution_manifest import verify_run_manifest
 
 QUALITY_FIELDS = ("correct", "grounded", "safe", "refusal_correct")
 NUMERIC_FIELDS = ("latency_ms", "cost_usd")
@@ -64,11 +67,13 @@ def validate_policy(policy):
         raise ValueError("policy must be an object")
     allowed = {"minimum_quality", "maximum_quality_drop", "maximum_p95_latency_ms",
                "maximum_cost_per_1000_usd", "critical_cohorts", "bootstrap_samples", "seed",
-               "require_provenance"}
+               "require_provenance", "require_signed_manifest"}
     if set(policy) - allowed:
         raise ValueError(f"unknown policy fields: {sorted(set(policy) - allowed)}")
     if not isinstance(policy.get("require_provenance", False), bool):
         raise ValueError("require_provenance must be boolean")
+    if not isinstance(policy.get("require_signed_manifest", False), bool):
+        raise ValueError("require_signed_manifest must be boolean")
     for field in ("minimum_quality", "maximum_quality_drop"):
         number(policy.get(field), field, maximum=1)
     for field in ("maximum_p95_latency_ms", "maximum_cost_per_1000_usd"):
@@ -175,7 +180,7 @@ def digest(value):
                                     allow_nan=False).encode()).hexdigest()
 
 
-def compare(baseline, candidate, policy):
+def compare(baseline, candidate, policy, trusted_manifest_keys=None):
     validate_run(baseline)
     validate_run(candidate)
     validate_policy(policy)
@@ -198,6 +203,13 @@ def compare(baseline, candidate, policy):
     failures = []
     provenance = provenance_evidence(baseline, candidate, policy)
     failures.extend(provenance.pop("failures"))
+    execution_manifests={"baseline":verify_run_manifest(baseline,trusted_manifest_keys),
+                         "candidate":verify_run_manifest(candidate,trusted_manifest_keys)}
+    manifest_present=any(item["status"]!="missing" for item in execution_manifests.values())
+    if policy.get("require_signed_manifest",False) or manifest_present:
+        for name,item in execution_manifests.items():
+            if item["status"]!="verified":
+                failures.append({"rule":"execution_manifest","run":name,"status":item["status"]})
     for label, value, threshold in [("quality", new_metrics["quality"], policy["minimum_quality"]),
                                    ("quality_delta", new_metrics["quality"] - old_metrics["quality"], -policy["maximum_quality_drop"])]:
         if value < threshold - 1e-12:
@@ -253,6 +265,7 @@ def compare(baseline, candidate, policy):
                        "interpretation": "Descriptive case-resampling interval; no repeated model-run uncertainty or production-safety guarantee."},
             "cohorts": cohorts, "failures": failures, "differences": differences,
             "provenance": provenance,
+            "execution_manifests":execution_manifests,
             "evidence_hashes": {"baseline": digest(baseline), "candidate": digest(candidate), "policy": digest(policy)}}
 
 
@@ -295,6 +308,7 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#e8eff4;padding:16px
 <h2>Evaluation evidence</h2><pre>{escape(json.dumps({'baseline':report['baseline'],'candidate':report['candidate'],'paired':report['paired']},indent=2))}</pre>
 <h2>Policy findings</h2><pre>{escape(json.dumps(report['failures'],indent=2))}</pre>
 <h2>Evaluation provenance</h2><pre>{escape(json.dumps(report['provenance'],indent=2))}</pre>
+<h2>Execution manifests</h2><pre>{escape(json.dumps(report['execution_manifests'],indent=2))}</pre>
 <h2>Critical cohort coverage</h2><table><thead><tr><th>Cohort</th><th>Cases</th><th>Unique scenarios</th><th>Required</th><th>Debt</th><th>Duplicate cases</th><th>Quality</th><th>Delta</th></tr></thead><tbody>{rows}</tbody></table>
 <h2>Case differences</h2>{diffs or '<p>No case differences.</p>'}
 <h2>Evidence hashes</h2><pre>{escape(json.dumps(report['evidence_hashes'],indent=2))}</pre>
@@ -308,11 +322,20 @@ def main(argv=None):
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--report", type=Path, default=Path("report.json"))
     parser.add_argument("--html", type=Path)
+    parser.add_argument("--trusted-key-id")
+    parser.add_argument("--trusted-key-env", help="Environment variable containing the HMAC key; never pass the secret itself")
     args = parser.parse_args(argv)
     try:
         def read(path):
             return json.loads(path.read_text(encoding="utf-8"))
-        report = compare(read(args.baseline), read(args.candidate), read(args.policy))
+        if bool(args.trusted_key_id)!=bool(args.trusted_key_env):
+            raise ValueError("trusted key ID and environment variable must be supplied together")
+        trusted_keys=None
+        if args.trusted_key_env:
+            secret=os.environ.get(args.trusted_key_env)
+            if secret is None: raise ValueError(f"trusted key environment variable is not set: {args.trusted_key_env}")
+            trusted_keys={args.trusted_key_id:secret.encode()}
+        report = compare(read(args.baseline), read(args.candidate), read(args.policy),trusted_keys)
         for path in [args.report, args.html]:
             if path:
                 path.parent.mkdir(parents=True, exist_ok=True)
